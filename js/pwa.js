@@ -55,12 +55,17 @@
     var go = document.getElementById('sw-update-bar'); if (go) go.remove();
     var target = ANNOUNCED && ANNOUNCED !== '?' ? ANNOUNCED : String(Date.now());
     try { sessionStorage.setItem(ACK_KEY, target); } catch (e) { /* ignore */ }
-    if (SW_REG && SW_REG.waiting) {
-      SW_REG.waiting.postMessage({ type: 'SKIP_WAITING' });
-      setTimeout(function () { location.replace(location.pathname + '?v=' + encodeURIComponent(target)); }, 8000); // 保底
-    } else {
-      location.replace(location.pathname + '?v=' + encodeURIComponent(target));
-    }
+    function reloadNew() { location.replace(location.pathname + '?v=' + encodeURIComponent(target)); }
+    if (!SW_REG) { reloadNew(); return; }
+    // 新版 SW 可能還在下載：最多等 6 秒讓它進入 waiting，再叫它接手（接手後 controllerchange 會自動重新載入）
+    var t0 = Date.now();
+    (function poll() {
+      if (SW_REG.waiting) {
+        SW_REG.waiting.postMessage({ type: 'SKIP_WAITING' });
+        setTimeout(reloadNew, 8000);                    // 保底：沒換手也用帶版本號的網址載入新頁面
+      } else if (Date.now() - t0 > 6000) { reloadNew(); }
+      else { if (!SW_REG.installing && Date.now() - t0 < 400) SW_REG.update().catch(function () {}); setTimeout(poll, 250); }
+    })();
   }
 
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {
